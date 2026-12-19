@@ -37,14 +37,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: zuhairhalawa/docs-lint-lite@<commit-sha-of-v1.0.0> # v1.0.0
+      - uses: zuhairhalawa/docs-lint-lite@eedf8e0785bdc37c0b75e5d3fd9757512ae25ce7 # v1.0.0
         with:
           globs: "**/*.md"
 ```
 
-**Pin the action to a full commit SHA.** Replace `<commit-sha-of-v1.0.0>` with the
-40-character commit SHA of the release you want. It is shown on the release page, or
-you can print it with the GitHub CLI:
+**The example is pinned to the full commit SHA of v1.0.0**, so you can copy it as it is.
+To check that SHA, or to find the SHA of a later release, look on the release page or
+print it with the GitHub CLI:
 
 ```text
 gh api repos/zuhairhalawa/docs-lint-lite/commits/v1.0.0 --jq .sha
