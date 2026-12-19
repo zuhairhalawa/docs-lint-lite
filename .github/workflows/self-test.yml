@@ -1,0 +1,99 @@
+# Runs the action in this repository (uses: ./) on the test fixtures.
+# Good fixtures must pass; bad fixtures must fail.
+# Actions are pinned to full commit SHAs. The comment after each SHA is its release tag.
+name: Self-test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  good:
+    name: Good fixtures pass
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the action on the good fixtures
+        uses: ./
+        with:
+          globs: test/fixtures/good/**/*.md
+
+      - name: Run the action on this repository's own Markdown files
+        uses: ./
+        with:
+          globs: "*.md"
+
+  bad:
+    name: Bad fixtures fail (${{ matrix.case }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: both checks
+            lint: "true"
+            links: "true"
+          - case: Markdown lint only
+            lint: "true"
+            links: "false"
+          - case: link check only
+            lint: "false"
+            links: "true"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the action on the bad fixtures
+        id: bad
+        continue-on-error: true
+        uses: ./
+        with:
+          globs: test/fixtures/bad/**/*.md
+          markdownlint: ${{ matrix.lint }}
+          check-links: ${{ matrix.links }}
+
+      - name: Expect the previous step to fail
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.bad.outcome }}
+        run: |
+          if [ "$OUTCOME" != "failure" ]; then
+            echo "::error::Expected the action to fail on the bad fixtures, but its outcome was '$OUTCOME'."
+            exit 1
+          fi
+          echo "The action failed on the bad fixtures, as expected."
+
+  config-input:
+    name: The config input is used
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The relaxed configuration switches off the two rules the bad fixture breaks.
+      - name: Run Markdown lint on the bad fixtures with a relaxed configuration
+        uses: ./
+        with:
+          globs: test/fixtures/bad/**/*.md
+          config: test/config/relaxed.markdownlint.jsonc
+          check-links: "false"

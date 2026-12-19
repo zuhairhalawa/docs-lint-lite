@@ -1,0 +1,30 @@
+// Docs Lint Lite 1.0.0: default markdownlint-cli2 configuration.
+//
+// The action uses this file only when the `config` input is empty and the
+// repository has no markdownlint configuration file in its root. To change the
+// rules, copy this file to the root of your repository and edit it there.
+//
+// Written for markdownlint-cli2 0.24.2 (markdownlint 0.42.2).
+// Rule names and options: https://github.com/DavidAnson/markdownlint/blob/v0.42.2/doc/Rules.md
+{
+  "config": {
+    // Every rule is on except the ones switched off or tuned below.
+    "default": true,
+
+    // MD013 line-length: off. Line length is a style choice, not a defect.
+    "line-length": false,
+
+    // MD024 no-duplicate-heading: the same heading text is allowed under
+    // different parent headings (for example "Usage" in several sections).
+    "no-duplicate-heading": { "siblings_only": true },
+
+    // MD033 no-inline-html: allow a few HTML elements that Markdown has no syntax for.
+    "no-inline-html": { "allowed_elements": ["br", "details", "summary", "kbd", "sub", "sup"] }
+  },
+
+  // Skip files listed in .gitignore.
+  "gitignore": true,
+
+  // Never lint dependency folders.
+  "ignores": ["**/node_modules/**", "**/vendor/**"]
+}

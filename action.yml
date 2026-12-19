@@ -1,0 +1,166 @@
+# Docs Lint Lite 1.0.0. MIT License, copyright 2026 Zuhair Halawa.
+#
+# One composite step. It runs markdownlint-cli2 and lychee from Docker images
+# pinned by digest, with no network access and the repository mounted read-only.
+# It needs no token and no write permission.
+name: Docs Lint Lite
+description: Lint Markdown with markdownlint-cli2 and check links between your files and their anchors with lychee, offline.
+author: Zuhair Halawa
+branding:
+  icon: file-text
+  color: blue
+
+inputs:
+  globs:
+    description: >-
+      Markdown files to check, one glob per line, relative to the repository root.
+      A line that starts with # or ! excludes files from Markdown lint only.
+    required: false
+    default: "**/*.md"
+  markdownlint:
+    description: Run markdownlint-cli2 on the files ("true" or "false").
+    required: false
+    default: "true"
+  check-links:
+    description: Check links between local files and their #anchors with lychee, offline ("true" or "false").
+    required: false
+    default: "true"
+  config:
+    description: >-
+      Path to a markdownlint configuration file, relative to the repository root.
+      If empty, the configuration file in the repository root is used, or the bundled default if there is none.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Lint Markdown and check local links
+      shell: bash
+      env:
+        INPUT_GLOBS: ${{ inputs.globs }}
+        INPUT_MARKDOWNLINT: ${{ inputs.markdownlint }}
+        INPUT_CHECK_LINKS: ${{ inputs.check-links }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        # markdownlint-cli2 0.24.2 (markdownlint 0.42.2) and lychee 0.24.2.
+        # Each digest is the multi-platform image index.
+        MARKDOWNLINT_IMAGE: davidanson/markdownlint-cli2:v0.24.2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889
+        LYCHEE_IMAGE: lycheeverse/lychee:0.24.2@sha256:e2d19e57cf6ab037026f20b8e449a1f30d9d7f81eef4194763aab2eab20bd28d
+      run: |
+        set -euo pipefail
+
+        fail() {
+          echo "::error title=Docs Lint Lite::$1"
+          exit 1
+        }
+
+        # Check the inputs before starting any container.
+        run_md="${INPUT_MARKDOWNLINT,,}"
+        run_links="${INPUT_CHECK_LINKS,,}"
+        case "$run_md" in
+          true | false) ;;
+          *) fail "Input 'markdownlint' must be true or false, not '$INPUT_MARKDOWNLINT'." ;;
+        esac
+        case "$run_links" in
+          true | false) ;;
+          *) fail "Input 'check-links' must be true or false, not '$INPUT_CHECK_LINKS'." ;;
+        esac
+        if [ "$run_md" = false ] && [ "$run_links" = false ]; then
+          echo "::warning title=Docs Lint Lite::Inputs 'markdownlint' and 'check-links' are both false, so nothing was checked."
+          exit 0
+        fi
+
+        # One glob per line. Blank lines and spaces around a glob are ignored.
+        # Exclusions (# or !) are markdownlint-cli2 syntax, so lychee does not get them.
+        md_globs=()
+        link_globs=()
+        while IFS= read -r line; do
+          glob="${line#"${line%%[![:space:]]*}"}"
+          glob="${glob%"${glob##*[![:space:]]}"}"
+          case "$glob" in
+            "") ;;
+            -*) fail "Glob '$glob' starts with '-', which the tools would read as an option." ;;
+            "#"* | "!"*) md_globs+=("$glob") ;;
+            *)
+              md_globs+=("$glob")
+              link_globs+=("$glob")
+              ;;
+          esac
+        done <<< "$INPUT_GLOBS"
+        if [ "${#link_globs[@]}" -eq 0 ]; then
+          fail "Input 'globs' has no file pattern. Give at least one, for example **/*.md"
+        fi
+
+        # markdownlint configuration: the config input, else a file in the repository
+        # root (markdownlint-cli2 reads it by itself), else the bundled default.
+        config_args=()
+        if [ "$run_md" = true ]; then
+          root_config=""
+          for name in .markdownlint-cli2.jsonc .markdownlint-cli2.yaml .markdownlint-cli2.cjs .markdownlint-cli2.mjs \
+            .markdownlint.jsonc .markdownlint.json .markdownlint.yaml .markdownlint.yml .markdownlint.cjs .markdownlint.mjs; do
+            if [ -f "$GITHUB_WORKSPACE/$name" ]; then
+              root_config="$name"
+              break
+            fi
+          done
+          if [ -n "$INPUT_CONFIG" ]; then
+            case "$INPUT_CONFIG" in
+              /*) fail "Input 'config' must be a path relative to the repository root, not '$INPUT_CONFIG'." ;;
+            esac
+            if [ ! -f "$GITHUB_WORKSPACE/$INPUT_CONFIG" ]; then
+              fail "Input 'config': file '$INPUT_CONFIG' was not found in the repository."
+            fi
+            config_args=(--config "$INPUT_CONFIG")
+            config_note="$INPUT_CONFIG (input 'config')"
+            if [ -n "$root_config" ]; then
+              echo "::warning title=Markdown lint::The repository root also has $root_config. markdownlint-cli2 applies it too, and it can change or replace the settings from $INPUT_CONFIG."
+            fi
+          elif [ -n "$root_config" ]; then
+            config_note="$root_config (repository root)"
+          else
+            config_args=(--config /default-config/.markdownlint-cli2.jsonc)
+            config_note="bundled default (default-config/.markdownlint-cli2.jsonc)"
+          fi
+        fi
+
+        if ! command -v docker > /dev/null 2>&1; then
+          fail "Docker was not found on this runner. Use a Linux runner that has Docker, such as ubuntu-24.04."
+        fi
+
+        status=0
+
+        if [ "$run_md" = true ]; then
+          echo "== Markdown lint: markdownlint-cli2, configuration: $config_note"
+          md_rc=0
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE":/workdir:ro -w /workdir \
+            -v "$GITHUB_ACTION_PATH/default-config":/default-config:ro \
+            "$MARKDOWNLINT_IMAGE" "${config_args[@]}" "${md_globs[@]}" || md_rc=$?
+          if [ "$md_rc" -ne 0 ]; then
+            echo "::error title=Markdown lint::markdownlint-cli2 exited with code $md_rc. The problems are listed above."
+            status=1
+          fi
+        else
+          echo "== Markdown lint: skipped (markdownlint: false)"
+        fi
+
+        if [ "$run_links" = true ]; then
+          echo "== Link check: lychee, offline (local files and #anchors only)"
+          links_rc=0
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE":/input:ro -w /input \
+            "$LYCHEE_IMAGE" --offline --include-fragments=anchor-only --no-progress \
+            --exclude-path '(^|/)node_modules/' --exclude-path '(^|/)vendor/' \
+            "${link_globs[@]}" || links_rc=$?
+          if [ "$links_rc" -ne 0 ]; then
+            echo "::error title=Link check::lychee exited with code $links_rc. The broken links are listed above."
+            status=1
+          fi
+        else
+          echo "== Link check: skipped (check-links: false)"
+        fi
+
+        if [ "$status" -eq 0 ]; then
+          echo "Docs Lint Lite: no problems found."
+        fi
+        exit "$status"

@@ -1,0 +1,8 @@
+// Used by the self-test to check the `config` input. It switches off the two
+// rules that the bad fixture breaks, so Markdown lint passes on that folder.
+{
+  "default": true,
+  "line-length": false,
+  "heading-increment": false,
+  "fenced-code-language": false
+}
